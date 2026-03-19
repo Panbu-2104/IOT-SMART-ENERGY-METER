@@ -1,0 +1,37 @@
+#include <WiFi.h>
+
+const char* ssid = "YOUR_WIFI_NAME";
+const char* password = "YOUR_WIFI_PASSWORD";
+
+const int voltagePin = 34;
+const int currentPin = 35;
+
+void setup() {
+  Serial.begin(115200);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("\nConnected to WiFi!");
+}
+
+void loop() {
+  int voltageRaw = analogRead(voltagePin);
+  int currentRaw = analogRead(currentPin);
+
+  float voltage = (voltageRaw / 4095.0) * 230.0;
+  float current = (currentRaw / 4095.0) * 10.0;
+  float power = voltage * current;
+
+  Serial.println("Sending Data...");
+  Serial.print("Voltage: "); Serial.println(voltage);
+  Serial.print("Current: "); Serial.println(current);
+  Serial.print("Power: "); Serial.println(power);
+
+  delay(3000);
+}

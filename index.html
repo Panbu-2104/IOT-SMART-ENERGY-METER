@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Energy Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-6">
+  <script>
+    if (localStorage.getItem('loggedIn') !== 'true') {
+      window.location.href = 'login.html';
+    }
+  </script>
+
+  <div class="max-w-5xl mx-auto bg-white rounded-2xl shadow-lg p-6">
+    <div class="flex justify-between items-center mb-6">
+      <h1 class="text-3xl font-bold">⚡ Smart Energy Monitor</h1>
+      <button onclick="logout()" class="text-red-500 text-sm hover:underline">Logout</button>
+    </div>
+
+    <!-- Numeric Display -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 text-center">
+      <div class="bg-blue-100 rounded-xl p-4">
+        <p class="text-lg font-semibold text-gray-600">Current</p>
+        <p id="ampValue" class="text-3xl font-bold">--</p>
+        <p class="text-sm">Amperes</p>
+      </div>
+      <div class="bg-yellow-100 rounded-xl p-4">
+        <p class="text-lg font-semibold text-gray-600">Voltage</p>
+        <p id="voltValue" class="text-3xl font-bold">--</p>
+        <p class="text-sm">Volts</p>
+      </div>
+      <div class="bg-green-100 rounded-xl p-4">
+        <p class="text-lg font-semibold text-gray-600">Power</p>
+        <p id="wattValue" class="text-3xl font-bold">--</p>
+        <p class="text-sm">Watts</p>
+      </div>
+    </div>
+
+    <!-- Analytical Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 text-center">
+      <div class="bg-gray-100 rounded-xl p-4">
+        <p class="text-md font-semibold text-gray-600">Average Power</p>
+        <p id="avgPower" class="text-2xl font-bold">--</p>
+        <p class="text-sm">Watts</p>
+      </div>
+      <div class="bg-gray-100 rounded-xl p-4">
+        <p class="text-md font-semibold text-gray-600">Max Voltage</p>
+        <p id="maxVoltage" class="text-2xl font-bold">--</p>
+        <p class="text-sm">Volts</p>
+      </div>
+      <div class="bg-gray-100 rounded-xl p-4">
+        <p class="text-md font-semibold text-gray-600">Estimated Bill</p>
+        <p id="estimatedBill" class="text-2xl font-bold">--</p>
+        <p class="text-sm">INR (₹)</p>
+      </div>
+    </div>
+
+    <!-- Alerts -->
+    <div id="alertBox" class="hidden text-red-600 text-center font-semibold mb-4">
+      ⚠️ Alert: Power consumption is high!
+    </div>
+
+    <div id="alertButtonBox" class="hidden text-center mb-4">
+      <button class="bg-red-500 text-white px-4 py-2 rounded shadow hover:bg-red-600 transition">
+        ⚠️ Power above 250W!
+      </button>
+    </div>
+
+    <!-- CSV Download Button -->
+    <div class="text-right mb-4">
+      <button onclick="downloadCSV()" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 transition">
+        ⬇️ Download CSV
+      </button>
+    </div>
+
+    <!-- Charts -->
+    <div class="space-y-8">
+      <div>
+        <h2 class="text-xl font-semibold mb-2 text-blue-600">Current (Amps)</h2>
+        <canvas id="currentChart" height="100"></canvas>
+      </div>
+      <div>
+        <h2 class="text-xl font-semibold mb-2 text-yellow-600">Voltage (Volts)</h2>
+        <canvas id="voltageChart" height="100"></canvas>
+      </div>
+      <div>
+        <h2 class="text-xl font-semibold mb-2 text-green-600">Power (Watts)</h2>
+        <canvas id="powerChart" height="100"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const channelID = "2904326";
+    const apiKey = "BKRL2IXUDFFO7JVV";
+    const wattThreshold = 500;
+    const alertButtonThreshold = 250;
+    const ratePerKWh = 8;
+
+    function logout() {
+      localStorage.removeItem('loggedIn');
+      window.location.href = 'login.html';
+    }
+
+    const currentChart = new Chart(document.getElementById("currentChart").getContext("2d"), {
+      type: "line",
+      data: { labels: [], datasets: [{ label: "Current (A)", data: [], borderColor: "#3b82f6", backgroundColor: "rgba(59,130,246,0.1)", tension: 0.3, fill: true }] },
+      options: { responsive: true, scales: { x: { title: { display: true, text: "Time" } }, y: { title: { display: true, text: "Amps" } } } }
+    });
+
+    const voltageChart = new Chart(document.getElementById("voltageChart").getContext("2d"), {
+      type: "line",
+      data: { labels: [], datasets: [{ label: "Voltage (V)", data: [], borderColor: "#facc15", backgroundColor: "rgba(250,204,21,0.1)", tension: 0.3, fill: true }] },
+      options: { responsive: true, scales: { x: { title: { display: true, text: "Time" } }, y: { title: { display: true, text: "Volts" } } } }
+    });
+
+    const powerChart = new Chart(document.getElementById("powerChart").getContext("2d"), {
+      type: "line",
+      data: { labels: [], datasets: [{ label: "Power (W)", data: [], borderColor: "#22c55e", backgroundColor: "rgba(34,197,94,0.1)", tension: 0.3, fill: true }] },
+      options: { responsive: true, scales: { x: { title: { display: true, text: "Time" } }, y: { title: { display: true, text: "Watts" } } } }
+    });
+
+    async function fetchData() {
+      const url = `https://api.thingspeak.com/channels/${channelID}/feeds.json?api_key=${apiKey}&results=20`;
+      const response = await fetch(url);
+      const data = await response.json();
+      const feeds = data.feeds;
+      window.lastFeeds = feeds;
+
+      const labels = feeds.map(f => new Date(f.created_at).toLocaleTimeString());
+      const amps = feeds.map(f => parseFloat(f.field1));
+      const volts = feeds.map(f => parseFloat(f.field2));
+      const watts = feeds.map(f => parseFloat(f.field3));
+      const last = feeds[feeds.length - 1];
+
+      document.getElementById("ampValue").textContent = amps.at(-1).toFixed(2);
+      document.getElementById("voltValue").textContent = volts.at(-1).toFixed(2);
+      document.getElementById("wattValue").textContent = watts.at(-1).toFixed(2);
+
+      currentChart.data.labels = voltageChart.data.labels = powerChart.data.labels = labels;
+      currentChart.data.datasets[0].data = amps;
+      voltageChart.data.datasets[0].data = volts;
+      powerChart.data.datasets[0].data = watts;
+      currentChart.update();
+      voltageChart.update();
+      powerChart.update();
+
+      const alertBox = document.getElementById("alertBox");
+      const alertButtonBox = document.getElementById("alertButtonBox");
+      const currentPower = parseFloat(last.field3);
+
+      if (currentPower > wattThreshold) {
+        alertBox.classList.remove("hidden");
+      } else {
+        alertBox.classList.add("hidden");
+      }
+
+      if (currentPower > alertButtonThreshold) {
+        alertButtonBox.classList.remove("hidden");
+      } else {
+        alertButtonBox.classList.add("hidden");
+      }
+
+      const avgPower = watts.reduce((sum, w) => sum + w, 0) / watts.length;
+      const maxVoltage = Math.max(...volts);
+      const energyUsedKWh = watts.reduce((sum, w) => sum + w, 0) / 1000 * (15 / 3600) * watts.length;
+      const bill = energyUsedKWh * ratePerKWh;
+
+      document.getElementById("avgPower").textContent = avgPower.toFixed(2);
+      document.getElementById("maxVoltage").textContent = maxVoltage.toFixed(2);
+      document.getElementById("estimatedBill").textContent = bill.toFixed(2);
+    }
+
+    function downloadCSV() {
+      if (!window.lastFeeds || window.lastFeeds.length === 0) {
+        alert("No data to export yet.");
+        return;
+      }
+
+      let csv = "Time,Current (A),Voltage (V),Power (W)\n";
+      window.lastFeeds.forEach(feed => {
+        const time = new Date(feed.created_at).toLocaleString();
+        const amps = parseFloat(feed.field1).toFixed(2);
+        const volts = parseFloat(feed.field2).toFixed(2);
+        const watts = parseFloat(feed.field3).toFixed(2);
+        csv += `${time},${amps},${volts},${watts}\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = "energy_data.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    fetchData();
+    setInterval(fetchData, 15000);
+  </script>
+</body>
+</html>
